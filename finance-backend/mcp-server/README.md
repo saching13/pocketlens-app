@@ -60,11 +60,14 @@ flow, transactions, recurring charges and budgets. It cannot change anything.
 - **Remove it completely:** stop the service, then run:
 
   ```sql
-  grant pocketlens_mcp to current_user;
+  grant pocketlens_mcp to postgres;
   drop owned by pocketlens_mcp;
   drop role pocketlens_mcp;
   drop table public.mcp_access;
   ```
+
+  Run it as `postgres`, with the name written out. On supabase/postgres 17.6.1.136,
+  `grant ... to current_user` crashes the whole database server.
 
 ## What the numbers mean
 
