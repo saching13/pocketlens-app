@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 HERE = Path(__file__).parent
-NAME = "pocketlens-mcp-test-db"
+NAME = os.environ.get("MCP_TEST_DB_NAME", "pocketlens-mcp-test-db")
 PORT = os.environ.get("MCP_TEST_DB_PORT", "55432")
 BASE = f"host=127.0.0.1 port={PORT} dbname=postgres"
 ADMIN_DSN = f"{BASE} user=postgres password=test-only"

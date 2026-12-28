@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import psycopg
@@ -122,3 +123,15 @@ def test_role_flags(mcp_conn):
 def test_migration_is_safe_to_run_twice(admin_conn):
     migrations = HERE.parents[1] / "supabase" / "migrations"
     admin_conn.execute((migrations / "20261227000000_mcp_readonly_role.sql").read_text())
+
+
+def test_removal_steps_in_the_readme_work(admin_conn):
+    readme = (HERE.parent / "README.md").read_text()
+    steps = re.search(r"Remove it completely.*?```sql\n(.*?)```", readme, re.S)[1]
+    with admin_conn.transaction(force_rollback=True):
+        admin_conn.execute(steps)
+        left = admin_conn.execute(
+            """select (select count(*) from pg_policies where policyname = 'mcp_read')
+                    + (select count(*) from pg_roles where rolname = 'pocketlens_mcp')"""
+        ).fetchone()[0]
+        assert left == 0
