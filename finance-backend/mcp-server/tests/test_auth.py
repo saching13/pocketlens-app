@@ -245,13 +245,16 @@ def test_reusing_a_refresh_token_cancels_only_that_sign_in(provider, clock):
     assert works(provider, phone) and refresh(provider, client, phone.refresh_token)
 
 
-def test_two_refreshes_at_once_do_not_sign_the_user_out(provider, clock):
+def test_a_refresh_can_be_retried_when_its_reply_was_lost(provider, clock):
     client = register(provider)
     tokens = sign_in(provider, client)
-    renewed = refresh(provider, client, tokens.refresh_token)
-    clock.now += 5
+    first = refresh(provider, client, tokens.refresh_token)
+    clock.now += 29
+    second = refresh(provider, client, tokens.refresh_token)
+    assert works(provider, first) and works(provider, second)
+    clock.now += 2  # retries do not extend the window
     assert refresh(provider, client, tokens.refresh_token) is None
-    assert works(provider, renewed)
+    assert not works(provider, first) and not works(provider, second)
 
 
 def test_disconnecting_one_device_leaves_the_other(provider):

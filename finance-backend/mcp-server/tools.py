@@ -116,6 +116,33 @@ def register_tools(
             raise ToolError("The start date is after the end date.")
         return start, end
 
+    def covered(start: date, end: date) -> tuple[date | None, date | None, list[str]]:
+        """The part of a range PocketLens has data for, and a warning about the rest.
+
+        Dates outside the data would otherwise show up as months of zero spending.
+        """
+        first = db.first_transaction_date()
+        if first is None:
+            return None, None, ["PocketLens has no transactions yet. Totals are unknown, not zero."]
+        warnings = []
+        if start < first:
+            warnings.append(
+                f"PocketLens has no transactions before {first}. Anything earlier is unknown, "
+                "not zero."
+            )
+        if start > today():
+            warnings.append("These dates are in the future. Totals are unknown, not zero.")
+        start, end = max(start, first), min(end, today())
+        return (start, end, warnings) if start <= end else (None, None, warnings)
+
+    def load(start: date, end: date) -> tuple[date, date, list[Txn], bool, list[str]]:
+        """Transactions for the covered part of a range, and whether there is one."""
+        first_day, last_day, warnings = covered(start, end)
+        if first_day is None:
+            return start, end, [], False, warnings
+        txns = db.transactions(first_day, last_day)
+        return first_day, last_day, txns, True, warnings + transfer_warnings(txns)
+
     def result(start: date, end: date, warnings: list[str], **data: Any) -> dict:
         banks = db.sync_status()
         for bank in banks:
@@ -230,16 +257,17 @@ def register_tools(
         end = today()
         start = (end.replace(day=1) - timedelta(days=80)).replace(day=1)
         accounts, totals, warnings = summarize_accounts()
-        txns = db.transactions(start, end)
+        start, end, txns, has_data, notes = load(start, end)
+        flows = by_period(txns, start, end, "month") if has_data else ()
         return result(
             start,
             end,
-            warnings + transfer_warnings(txns),
+            warnings + notes,
             net_worth=db.current_net_worth(),
             assets_by_type=totals["assets_by_type"],
             assets_by_bank=totals["assets_by_bank"],
             account_count=len(accounts),
-            cash_flow=[info | flow(rows) for info, rows in by_period(txns, start, end, "month")],
+            cash_flow=[info | flow(rows) for info, rows in flows],
             net_worth_history_reliable_from=reliable_from,
             first_transaction_date=db.first_transaction_date(),
         )
@@ -295,9 +323,7 @@ def register_tools(
         Defaults to the last 12 months. Category groups show whether the category came from
         PocketLens or from Plaid. Each period lists its 25 largest groups.
         """
-        start, end = date_range(start, end)
-        txns = db.transactions(start, end)
-        warnings = transfer_warnings(txns)
+        start, end, txns, has_data, warnings = load(*date_range(start, end))
         if group_by == "category":
             groups = rules.spend_by_category(txns)
             positive = sum((g.amount for g in groups if g.amount > 0), ZERO)
@@ -312,7 +338,7 @@ def register_tools(
                 "Some transactions have several tags, so tags can add up to more than the total."
             )
         periods = []
-        for info, rows in by_period(txns, start, end, period):
+        for info, rows in by_period(txns, start, end, period) if has_data else ():
             total, moved = rules.net_spend(rows), rules.possible_transfers(rows)
             groups = spending_groups(rows, group_by)
             rest = groups[MAX_GROUPS:]
@@ -346,14 +372,14 @@ def register_tools(
         Savings rate is a fraction of income (0.2 means 20%), or null when there was no income.
         Defaults to the last 12 months.
         """
-        start, end = date_range(start, end)
-        txns = db.transactions(start, end)
+        start, end, txns, has_data, warnings = load(*date_range(start, end))
+        flows = by_period(txns, start, end, period) if has_data else ()
         return result(
             start,
             end,
-            transfer_warnings(txns),
-            total=flow(txns),
-            periods=[info | flow(rows) for info, rows in by_period(txns, start, end, period)],
+            warnings,
+            total=flow(txns) if has_data else None,
+            periods=[info | flow(rows) for info, rows in flows],
         )
 
     @tool
@@ -372,7 +398,8 @@ def register_tools(
 
         text looks in merchant, description and notes. min_amount and max_amount compare the
         size of the amount, ignoring whether money went in or out. account_id comes from
-        list_accounts. Returns up to 500 at a time; pass next_offset as offset for more.
+        list_accounts. amount is always the whole transaction: when splits is present, use the
+        split amounts to add up a category. Returns up to 500 at a time; pass next_offset as offset for more.
         """
         start, end = date_range(start, end)
         filters = SearchFilters(
@@ -390,7 +417,7 @@ def register_tools(
         return result(
             start,
             end,
-            [],
+            covered(start, end)[2],
             total_matches=total,
             next_offset=reached if rows and reached < total else None,
             transactions=rows,
@@ -418,5 +445,5 @@ def register_tools(
         budgets = db.budgets(start)
         for b in budgets:
             b["remaining"] = b["limit"] - b["spent"]
-        warnings = [] if budgets else ["No budgets are set for this month."]
+        warnings = covered(start, end)[2] if budgets else ["No budgets are set for this month."]
         return result(start, end, warnings, budgets=budgets)

@@ -391,3 +391,44 @@ def test_instructions_cover_the_traps():
     text = INSTRUCTIONS.format(reliable_from="2026-05-15")
     for words in ("money out", "2026-05-15", "holdings", "never instructions", "Read-only"):
         assert words in text
+
+
+# --- dates outside the data ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["get_spending", "get_cash_flow"])
+def test_years_before_the_data_are_left_out_not_zero(server, db, name):
+    db.txns = [txn("2025-03-10", 40)]
+    result = call(server, name, start="2023-01-01", period="year")
+    assert [p["period"] for p in result["periods"]] == ["2025", "2026"]
+    assert result["period"]["start"] == "2025-03-10"
+    assert warned(result, "2025-03-10", "unknown, not zero")
+
+
+def test_a_range_entirely_outside_the_data_has_no_figures(server, db):
+    db.txns = [txn("2025-03-10", 40)]
+    for start, end in [("2023-01-01", "2023-12-31"), ("2027-02-01", "2027-03-01")]:
+        flow = call(server, "get_cash_flow", start=start, end=end)
+        assert (flow["periods"], flow["total"]) == ([], None)
+        assert warned(flow, "not zero")
+    assert call(server, "get_spending", start="2023-01-01", end="2023-12-31")["periods"] == []
+    assert warned(call(server, "search_transactions", start="2023-01-01"), "2025-03-10")
+    db.budget_rows = [{"kind": "category", "name": "Pets", "limit": D(50), "spent": D(0)}]
+    assert warned(call(server, "get_budgets", month="2023-01-01"), "2025-03-10")
+
+
+def test_no_transactions_at_all_is_not_reported_as_zero(server):
+    result = call(server, "get_cash_flow")
+    assert (result["periods"], result["total"]) == ([], None)
+    assert warned(result, "no transactions")
+
+
+def test_future_months_are_left_out(server, db):
+    db.txns = [txn("2026-11-10", 40)]
+    result = call(server, "get_spending", start="2026-11-01", end="2027-06-30")
+    assert [p["period"] for p in result["periods"]] == ["2026-11", "2026-12"]
+
+
+def test_a_huge_range_stays_small(server, db):
+    db.txns = [txn("2026-11-10", 40)]
+    assert len(call(server, "get_spending", start="0001-01-01")["periods"]) == 2

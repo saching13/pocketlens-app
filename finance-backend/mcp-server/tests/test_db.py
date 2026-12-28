@@ -15,8 +15,8 @@ def user(seed_user):
 
 
 @pytest.fixture
-def db(admin_conn):
-    finance = FinanceDb(MCP_DSN)
+def db(user):
+    finance = FinanceDb(MCP_DSN, str(user.id))
     yield finance
     finance.close()
 
@@ -78,7 +78,9 @@ def test_account_totals_match_the_app_net_worth(user, db):
     assert current["net_worth"] == D(1100)
 
 
-def test_no_accounts_means_no_net_worth_rather_than_zero(db):
+def test_no_accounts_means_no_net_worth_rather_than_zero(user, db, admin_conn):
+    admin_conn.execute("delete from accounts")
+    admin_conn.execute("delete from separate_accounts")
     assert db.current_net_worth() is None
 
 
@@ -158,7 +160,7 @@ def test_overrides_sync_status_and_first_date(user, db):
 
 
 def test_unreachable_database_raises_data_unavailable():
-    db = FinanceDb("host=127.0.0.1 port=1 user=x dbname=x", timeout=1)
+    db = FinanceDb("host=127.0.0.1 port=1 user=x dbname=x", "someone", timeout=1)
     try:
         with pytest.raises(DataUnavailable):
             db.accounts()
@@ -173,3 +175,27 @@ def test_recovers_after_its_connection_is_dropped(user, db):
             "select pg_terminate_backend(pid) from pg_stat_activity where usename='pocketlens_mcp'"
         )
     assert db.accounts()
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["delete from mcp_access", "update mcp_access set user_id = (select id from other)"],
+    ids=["no user allowed", "a different user allowed"],
+)
+def test_wrong_access_row_is_an_error_not_an_empty_result(user, seed_user, db, admin_conn, change):
+    other = seed_user()
+    admin_conn.execute(change.replace("(select id from other)", f"'{other.id}'"))
+    for read in (db.accounts, db.current_net_worth, db.first_transaction_date):
+        with pytest.raises(DataUnavailable):
+            read()
+    with pytest.raises(DataUnavailable):
+        db.search(SearchFilters(), limit=1, offset=0)
+
+
+def test_search_shows_how_a_purchase_was_split(user, db):
+    rows, _ = db.search(SearchFilters(category="Pets"), limit=10, offset=0)
+    splits = {r["merchant"]: r["splits"] for r in rows}
+    assert splits == {
+        "Corner Shop": None,
+        "Split Shop": [{"category": "Pets", "amount": 10}],
+    }

@@ -257,3 +257,9 @@ def test_attempts_sent_at_the_same_time_are_all_counted():
     assert [throttle.start("a") for _ in range(7)] == [True] * 5 + [False] * 2
     throttle.forgive("a")
     assert throttle.start("a") and not throttle.start("a")
+
+
+def test_cookie_is_sent_when_claude_opens_the_page(site):
+    # Strict would drop it on the way in from claude.ai, so a second tab would break the first.
+    cookie = site.browser.get(site.begin()).headers["set-cookie"].lower()
+    assert "samesite=lax" in cookie and "secure" in cookie and "httponly" in cookie

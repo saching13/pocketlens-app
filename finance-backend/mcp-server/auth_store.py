@@ -160,14 +160,20 @@ class AuthStore:
             self.now(),
         )
 
-    def use_refresh(self, token: str) -> sqlite3.Row | None:
-        """Mark a refresh token used. Returns None if it already was, or is gone."""
+    def use_refresh(self, token: str, grace: float) -> sqlite3.Row | None:
+        """Mark a refresh token used, keeping the time of its first use.
+
+        Returns None if it is gone, or was first used longer than the grace period ago.
+        """
+        now = self.now()
         return self._one(
-            """update tokens set used_at = ? where hash = ? and kind = 'refresh'
-               and used_at is null and expires > ? returning *""",
-            self.now(),
+            """update tokens set used_at = coalesce(used_at, ?) where hash = ? and kind = 'refresh'
+               and coalesce(used_at, ?) >= ? and expires > ? returning *""",
+            now,
             digest(token),
-            self.now(),
+            now,
+            now - grace,
+            now,
         )
 
     def revoke_grant(self, grant_id: int) -> None:

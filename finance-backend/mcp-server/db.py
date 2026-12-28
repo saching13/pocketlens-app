@@ -4,6 +4,7 @@ Row-level security already limits every query to the allowed user, so none of th
 filter by user id.
 """
 
+import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -15,6 +16,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from rules import NetWorthRow, Split, Txn
+
+logger = logging.getLogger("finance_mcp.db")
 
 MAX_ROWS = 500
 
@@ -89,7 +92,8 @@ order by l.kind, name
 
 
 class FinanceDb:
-    def __init__(self, dsn: str, timeout: float = 5):
+    def __init__(self, dsn: str, allowed_user_id: str, timeout: float = 5):
+        self._allowed_user_id = allowed_user_id
         self._pool = ConnectionPool(
             dsn,
             min_size=0,
@@ -107,6 +111,12 @@ class FinanceDb:
     def _connection(self):
         try:
             with self._pool.connection() as conn:
+                # Without the right row, row-level security returns nothing (or somebody
+                # else's data) and every total would look like a genuine zero.
+                row = conn.execute("select user_id::text from mcp_access").fetchone()
+                if row is None or row["user_id"] != self._allowed_user_id:
+                    logger.error("public.mcp_access does not match ALLOWED_USER_ID")
+                    raise DataUnavailable("The allowed user is not set up")
                 yield conn
         except (psycopg.Error, PoolTimeout) as error:
             raise DataUnavailable("The finance database is not available") from error
@@ -159,7 +169,12 @@ class FinanceDb:
                        coalesce(nullif(t.merchant_name, ''), nullif(t.description, ''), 'Unknown')
                          as merchant,
                        t.description, t.notes, t.amount, a.name as account,
-                       c.name as category, t.plaid_category, t.pending, t.is_reimbursement,
+                       c.name as category, t.plaid_category,
+                       (select json_agg(json_build_object('category', sc.name, 'amount', s.amount)
+                                        order by s.id)
+                        from transaction_splits s join categories sc on sc.id = s.category_id
+                        where s.transaction_id = t.id) as splits,
+                       t.pending, t.is_reimbursement,
                        not t.exclude_from_totals as counted_in_totals
                 {source} {_SEARCH_WHERE}
                 order by t.effective_date desc, t.id

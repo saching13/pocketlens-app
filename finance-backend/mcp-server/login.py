@@ -202,7 +202,9 @@ def login_routes(
             ),
             nonce,
         )
-        response.set_cookie(COOKIE, form_token, secure=True, httponly=True, samesite="strict")
+        # Lax, not Strict: the browser arrives here from Claude, and must send the cookie then
+        # for a second tab to reuse it. The form token is what protects the POST.
+        response.set_cookie(COOKIE, form_token, secure=True, httponly=True, samesite="lax")
         return response
 
     async def show(request: Request) -> Response:

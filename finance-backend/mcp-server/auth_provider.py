@@ -25,8 +25,8 @@ SIGN_IN_TTL = 600
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
-# Claude can send two refreshes at once. The loser is refused, but within this window it
-# is not treated as a stolen token.
+# A refresh whose reply was lost, or two sent at once, may be repeated this soon after the
+# first. Any later reuse is treated as a stolen token.
 REUSE_GRACE = 30
 
 HOSTED_CALLBACKS = {
@@ -179,9 +179,8 @@ class PocketLensOAuth:
         row = self.store.token(refresh_token, "refresh")
         if row is None or row["client_id"] != client.client_id:
             return None
-        if row["used_at"] is not None:
-            if self.store.now() - row["used_at"] > REUSE_GRACE:
-                self.store.revoke_grant(row["grant_id"])  # somebody has a copy of this token
+        if row["used_at"] is not None and self.store.now() - row["used_at"] > REUSE_GRACE:
+            self.store.revoke_grant(row["grant_id"])  # somebody has a copy of this token
             return None
         return RefreshToken(
             token=refresh_token,
@@ -195,7 +194,7 @@ class PocketLensOAuth:
     async def exchange_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]
     ) -> OAuthToken:
-        row = self.store.use_refresh(refresh_token.token)
+        row = self.store.use_refresh(refresh_token.token, REUSE_GRACE)
         if row is None:
             raise TokenError("invalid_grant", "This refresh token was already used")
         return self._issue(row["grant_id"])

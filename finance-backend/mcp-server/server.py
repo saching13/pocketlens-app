@@ -97,7 +97,8 @@ def create_app(
         ),
         log_level=None,
     )
-    register_tools(server, FinanceDb(settings.database_url), settings.net_worth_reliable_from)
+    db = FinanceDb(settings.database_url, settings.allowed_user_id)
+    register_tools(server, db, settings.net_worth_reliable_from)
 
     async def health(_: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
