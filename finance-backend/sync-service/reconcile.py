@@ -34,6 +34,7 @@ import logging
 import vault
 from categorizer import apply_learned, load_guess_context
 from plaid_client import get_plaid_for_item
+from repeats import hide_repeats
 from supabase_client import get_supabase, now_iso
 from sync import (
     PLAID_OWNED,
@@ -192,6 +193,7 @@ def _reconcile_item_locked(plaid, supabase, item, ctx, user_id, token) -> dict:
         # Count what actually landed: DO NOTHING returns only inserted rows,
         # so a row that slipped in since our read doesn't fire a false alert.
         drift['missing'] = len(res.data)
+        hide_repeats(supabase, user_id, item['id'], missing)
 
     # ── mismatched: Plaid-owned fields differ ────────────────────────
     broken_groups = []

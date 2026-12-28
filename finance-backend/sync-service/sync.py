@@ -11,6 +11,7 @@ import vault
 from categorizer import apply_learned, load_guess_context
 from investments import sync_investment_transactions
 from plaid_client import fetch_institution_metadata, get_plaid_for_item
+from repeats import hide_repeats
 from supabase_client import get_supabase, now_iso
 from transfers import detect_transfers, unlink_groups
 
@@ -392,6 +393,7 @@ def _sync_item_locked(plaid, supabase, item, ctx, stats, user_id, refresh_balanc
     # ── Transactions (cursor-based, incremental) ──────────────────────
     cursor = item.get('cursor') or None  # None = full history on first run
     has_more = True
+    added = []
 
     while has_more:
         response = plaid.transactions_sync(txn_sync_request(access_token, cursor)).to_dict()
@@ -428,6 +430,7 @@ def _sync_item_locked(plaid, supabase, item, ctx, stats, user_id, refresh_balanc
                 ignore_duplicates=True,
             ).execute()
             stats['transactions_added'] += len(new_txns)
+            added += new_txns
 
         # Modified (don't overwrite user's category).
         # ponytail: per-row UPDATE — each row has distinct values; batch only if
@@ -484,6 +487,9 @@ def _sync_item_locked(plaid, supabase, item, ctx, stats, user_id, refresh_balanc
 
         cursor = response['next_cursor']
         has_more = response['has_more']
+
+    # Before the cursor is saved, so a failure here is retried.
+    hide_repeats(supabase, user_id, item_id, added)
 
     # ── Investment cash movements (offset-paginated, not the sync cursor) ──
     # Brokerage transfers (checking↔brokerage) live behind Plaid's investments
