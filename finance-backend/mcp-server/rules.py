@@ -220,7 +220,7 @@ def net_worth_change(points: list[Point]) -> Change | None:
 # --- periods ---------------------------------------------------------------------------
 
 
-def _full_period(day: date, grain: Grain) -> tuple[date, date]:
+def full_period(day: date, grain: Grain) -> tuple[date, date]:
     if grain == "year":
         return date(day.year, 1, 1), date(day.year, 12, 31)
     if grain == "month":
@@ -232,7 +232,7 @@ def periods(start: date, end: date, grain: Grain) -> list[tuple[str, date, date]
     result = []
     current = start
     while current <= end:
-        stop = min(_full_period(current, grain)[1], end)
+        stop = min(full_period(current, grain)[1], end)
         result.append((period_label(current, grain), current, stop))
         current = stop + timedelta(days=1)
     return result
@@ -240,7 +240,7 @@ def periods(start: date, end: date, grain: Grain) -> list[tuple[str, date, date]
 
 def is_partial(start: date, end: date, grain: Grain, today: date, data_start: date | None) -> bool:
     """True when the figures cannot cover the whole month or year."""
-    full_start, full_end = _full_period(start, grain)
+    full_start, full_end = full_period(start, grain)
     return (
         start > full_start
         or end < full_end
