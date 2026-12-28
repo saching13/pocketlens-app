@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to PocketLens</title>
+<style nonce="$nonce">
+  :root { color-scheme: light dark; --line: #8886; --accent: #1f6f5c; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #2f8a74; --bad: #ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem;
+         font: 1rem/1.5 system-ui, sans-serif; }
+  main { width: 100%; max-width: 24rem; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 .75rem; }
+  p { margin: 0 0 1rem; }
+  code { overflow-wrap: anywhere; font-size: .85rem; }
+  label { display: block; font-weight: 600; margin-bottom: 1rem; }
+  input { display: block; width: 100%; margin-top: .25rem; padding: .65rem; font: inherit;
+          border: 1px solid var(--line); border-radius: .4rem; }
+  .buttons { display: flex; gap: .75rem; }
+  button { flex: 1; padding: .7rem; font: inherit; font-weight: 600; cursor: pointer;
+           border: 1px solid var(--line); border-radius: .4rem; background: none; color: inherit; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .error { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Let $app read your PocketLens finances?</h1>
+  <p>It will be able to see your accounts, balances, transactions and budgets. It cannot
+     change anything or move money.</p>
+  <p>You will return to <strong>$site</strong><br><code>$return_to</code></p>
+  $message
+  <form method="post" action="/login">
+    <input type="hidden" name="id" value="$id">
+    <input type="hidden" name="form_token" value="$form_token">
+    <label>PocketLens email
+      <input name="email" type="email" autocomplete="username" required></label>
+    <label>Password
+      <input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="buttons">
+      <button class="main" name="action" value="approve">Approve</button>
+      <button name="action" value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>
