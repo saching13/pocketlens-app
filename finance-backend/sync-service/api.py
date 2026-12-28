@@ -23,6 +23,7 @@ from plaid.model.institutions_get_request import InstitutionsGetRequest
 from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
 from plaid.model.item_remove_request import ItemRemoveRequest
 from plaid.model.link_token_create_request import LinkTokenCreateRequest
+from plaid.model.link_token_create_request_update import LinkTokenCreateRequestUpdate
 from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
 from plaid.model.link_token_transactions import LinkTokenTransactions
 from plaid.model.products import Products
@@ -249,6 +250,14 @@ def _extract_plaid_keys(raw: str):
             list(dict.fromkeys(_SECRET_RE.findall(raw))))
 
 
+def _plaid_error_code(exc: Exception) -> str | None:
+    """Plaid's error_code, or None if this isn't a readable Plaid error."""
+    try:
+        return json.loads(exc.body)['error_code'] if isinstance(exc, plaid.ApiException) else None
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def _probe(client_id: str, secret: str, env: str):
     """Try a cheap read-only Plaid call with these credentials.
     None on success, else (error_code, display_message)."""
@@ -441,6 +450,8 @@ def link_prepare(authorization: str = Header(None), payload: dict = Body(default
             country_codes=[CountryCode('US')],
             language='en',
             access_token=access_token,
+            # Let the user add accounts opened since they linked, such as a replaced card.
+            update=LinkTokenCreateRequestUpdate(account_selection_enabled=True),
             # Consent to Investments without adding it to `products`: the subscription only
             # bills when we actually call /investments/transactions/get, i.e. for
             # items that have a brokerage account — not every linked bank.
@@ -452,19 +463,20 @@ def link_prepare(authorization: str = Header(None), payload: dict = Body(default
             kwargs['redirect_uri'] = REDIRECT_URI
         try:
             link_token = client.link_token_create(LinkTokenCreateRequest(**kwargs)).to_dict()['link_token']
-        except Exception:
-            # Plaid rejects the access_token — most likely the secret was
-            # rotated (new team/app under the same client_id). The item is
-            # unrecoverable; invalidate it on Plaid (best-effort) and drop the
-            # row so it stops appearing.
-            logger.warning('Update Mode link_token_create failed — item %s '
-                           'is unrecoverable (secret rotated?)', item_id, exc_info=True)
-            _plaid_item_remove(supabase, {'id': item_id, 'access_token': row['access_token'],
-                                          'plaid_client_id': row['plaid_client_id']})
-            supabase.table('plaid_items').delete().eq('id', item_id).execute()
+        except Exception as e:
+            # Never delete the item here: that cascades to its accounts, transactions
+            # and balance history.
+            code = _plaid_error_code(e)
+            logger.warning('Update Mode link_token_create failed', exc_info=True,
+                           extra={'item_id': item_id, 'plaid_error_code': code})
+            if code not in ('INVALID_ACCESS_TOKEN', 'ITEM_NOT_FOUND'):
+                raise HTTPException(status_code=502,
+                                    detail='Could not reach the bank connection service. '
+                                           'Please try again.') from e
             return {'status': 'expired', 'detail': 'This connection can no longer be '
                     'restored — it may have been invalidated by a Plaid credential '
-                    'change. Please link the bank again as a new connection.'}
+                    'change. Your existing accounts and history are kept. To get new '
+                    'transactions, link the bank again as a new connection.'}
         return {'status': 'ok', 'link_token': link_token, 'mode': 'update', 'item_id': item_id}
 
     # ── Normal Mode: fresh link ──────────────────────────────────────────

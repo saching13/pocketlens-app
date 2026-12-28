@@ -233,6 +233,86 @@ def test_link_prepare_returns_link_token_over_authenticated_post(monkeypatch):
     assert out == {"status": "ok", "link_token": "link-sandbox-xyz"}
 
 
+def _reconnect(monkeypatch, link_token_create):
+    """Call /link/prepare for an already linked bank. Returns (result, db)."""
+    db = FakeSupabase(tables={"plaid_credentials": [{
+        "user_id": USER, "plaid_client_id": CLIENT_ID,
+        "plaid_secret_enc": vault.encrypt(PROD_SECRET), "plaid_env": "production",
+        "item_limit": 10, "is_active": True,
+    }], "plaid_items": [{
+        "id": "item-1", "user_id": USER, "plaid_client_id": CLIENT_ID, "is_active": True,
+        "access_token": vault.encrypt("access-production-1"),
+    }]})
+    removed = []
+
+    class FakePlaid:
+        def item_remove(self, req):
+            removed.append(req)
+
+    FakePlaid.link_token_create = staticmethod(link_token_create)
+    monkeypatch.setattr(api, "get_supabase", lambda: db)
+    monkeypatch.setattr(api, "_user_id_from_token", lambda t: USER)
+    monkeypatch.setattr(api, "get_plaid_for_creds", lambda creds: FakePlaid())
+    monkeypatch.setattr(api, "get_plaid_for_item", lambda *a: FakePlaid())
+    try:
+        out = api.link_prepare(payload={"item_id": "item-1"}, authorization="Bearer tok")
+    except HTTPException as e:
+        out = e
+    return out, db, removed
+
+
+def test_reconnect_lets_the_user_pick_accounts(monkeypatch):
+    # A replaced card is a new account at the bank. Plaid only offers it on
+    # reconnect when account selection is on.
+    seen = []
+
+    class R:
+        def to_dict(self):
+            return {"link_token": "link-1"}
+
+    def create(req):
+        seen.append(req.to_dict())
+        return R()
+
+    out, _, _ = _reconnect(monkeypatch, create)
+    assert out == {"status": "ok", "link_token": "link-1", "mode": "update", "item_id": "item-1"}
+    assert seen[0]["update"] == {"account_selection_enabled": True}
+    assert seen[0]["access_token"] == "access-production-1"
+
+
+def _plaid_error(code):
+    e = plaid.ApiException(status=400)
+    e.body = json.dumps({"error_code": code})
+    return e
+
+
+@pytest.mark.parametrize("error", [
+    ConnectionError("network down"),
+    _plaid_error("INTERNAL_SERVER_ERROR"),
+    _plaid_error("INVALID_FIELD"),
+])
+def test_failed_reconnect_keeps_the_bank_and_asks_to_retry(monkeypatch, error):
+    # Deleting plaid_items cascades to accounts, transactions and balances.
+    def create(req):
+        raise error
+
+    out, db, removed = _reconnect(monkeypatch, create)
+    assert isinstance(out, HTTPException) and out.status_code == 502
+    assert [r["id"] for r in db.tables["plaid_items"]] == ["item-1"]
+    assert removed == []
+
+
+@pytest.mark.parametrize("code", ["INVALID_ACCESS_TOKEN", "ITEM_NOT_FOUND"])
+def test_unrecoverable_reconnect_says_so_but_keeps_the_history(monkeypatch, code):
+    def create(req):
+        raise _plaid_error(code)
+
+    out, db, removed = _reconnect(monkeypatch, create)
+    assert out["status"] == "expired"
+    assert [r["id"] for r in db.tables["plaid_items"]] == ["item-1"]
+    assert removed == []
+
+
 def test_link_prepare_reports_no_creds_instead_of_a_dead_end_page(monkeypatch):
     # No Plaid account yet: the shell renders a "start guided setup" prompt from
     # this status (previously a server-rendered 403 with the token in the href).
