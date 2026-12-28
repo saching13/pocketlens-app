@@ -77,7 +77,7 @@ class Claude:
         page = self.http.get(page.headers["location"])
         form = dict(re.findall(r'name="(id|form_token)" value="([^"]*)"', page.text))
         form |= {"email": "me@example.com", "password": "pw", "action": "approve"}
-        back = self.http.post("/login", data=form)
+        back = self.http.post("/mcp-login", data=form)
         query = parse_qs(urlsplit(back.headers["location"]).query)
         assert query["state"] == ["abc"]
         return self.token(

@@ -102,7 +102,7 @@ class Site:
         page = browser.get(self.begin())
         form = dict(re.findall(r'name="(id|form_token)" value="([^"]*)"', page.text))
         form |= {"email": email, "password": password, "action": "approve"} | changes
-        return browser.post("/login", data=form, headers={"CF-Connecting-IP": ip})
+        return browser.post("/mcp-login", data=form, headers={"CF-Connecting-IP": ip})
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ def test_a_wrong_password_can_be_corrected_on_the_same_page(site):
     page = site.submit("nope")
     form = dict(re.findall(r'name="(id|form_token)" value="([^"]*)"', page.text))
     form |= {"email": "me@example.com", "password": "right-password", "action": "approve"}
-    assert site.browser.post("/login", data=form).status_code == 303
+    assert site.browser.post("/mcp-login", data=form).status_code == 303
 
 
 def test_cancel_goes_back_without_checking_a_password(site):
@@ -220,7 +220,7 @@ def test_form_token_needs_the_matching_browser(site):
     page = site.browser.get(site.begin())
     form = dict(re.findall(r'name="(id|form_token)" value="([^"]*)"', page.text))
     form |= {"email": "me@example.com", "password": "right-password", "action": "approve"}
-    assert site.new_browser().post("/login", data=form).status_code == 400
+    assert site.new_browser().post("/mcp-login", data=form).status_code == 400
 
 
 def test_two_open_tabs_both_work(site):
@@ -228,13 +228,13 @@ def test_two_open_tabs_both_work(site):
     for page in pages:
         form = dict(re.findall(r'name="(id|form_token)" value="([^"]*)"', page.text))
         form |= {"email": "me@example.com", "password": "right-password", "action": "approve"}
-        assert site.browser.post("/login", data=form).status_code == 303
+        assert site.browser.post("/mcp-login", data=form).status_code == 303
 
 
 def test_unknown_sign_in_explains_what_to_do(site):
-    page = site.browser.get("/login?id=missing")
+    page = site.browser.get("/mcp-login?id=missing")
     assert page.status_code == 400 and "expired" in page.text
-    assert site.browser.get("/login").status_code == 400
+    assert site.browser.get("/mcp-login").status_code == 400
 
 
 def test_huge_form_is_refused(site):

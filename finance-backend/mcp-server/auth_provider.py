@@ -103,7 +103,7 @@ class PocketLensOAuth:
             raise AuthorizeError("invalid_target", "Unknown resource")
         pending_id = secrets.token_urlsafe(32)
         self.store.add_pending(pending_id, client.client_id, params.model_dump_json(), SIGN_IN_TTL)
-        return f"{self.public_url}/login?id={pending_id}"
+        return f"{self.public_url}/mcp-login?id={pending_id}"
 
     def pending(self, pending_id: str) -> PendingSignIn | None:
         row = self.store.pending(pending_id)

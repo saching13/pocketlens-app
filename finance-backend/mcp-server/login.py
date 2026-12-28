@@ -247,6 +247,6 @@ def login_routes(
         return RedirectResponse(destination, 303, headers={"Cache-Control": "no-store"})
 
     return [
-        Route("/login", show, methods=["GET"]),
-        Route("/login", submit, methods=["POST"]),
+        Route("/mcp-login", show, methods=["GET"]),
+        Route("/mcp-login", submit, methods=["POST"]),
     ]

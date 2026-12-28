@@ -61,7 +61,7 @@ def begin(provider, client, redirect=CLAUDE, **kw):
         **kw,
     )
     url = run(provider.authorize(client, params))
-    assert url.startswith(f"{BASE}/login?id=")
+    assert url.startswith(f"{BASE}/mcp-login?id=")
     return parse_qs(urlsplit(url).query)["id"][0]
 
 

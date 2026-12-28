@@ -47,7 +47,9 @@ flow, transactions, recurring charges and budgets. It cannot change anything.
    ```
 
    Also add `mcp-data:` under the top-level `volumes:`.
-5. Publish it at an https address, for example with a Cloudflare tunnel to port 8000. Sign-in
+5. Publish it at an https address. The web app's `web/nginx.conf` already passes the paths it
+   needs to the `mcp` service, so `PUBLIC_URL` can be your web app's address. Or give it an address
+   of its own, for example with a Cloudflare tunnel to port 8000. Sign-in
    attempts are limited per visitor using the `CF-Connecting-IP` header. Behind another proxy, all
    visitors share one limit.
 6. In Claude, add a custom connector with the address `https://YOUR-ADDRESS/mcp`.
