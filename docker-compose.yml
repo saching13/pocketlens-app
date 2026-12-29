@@ -57,3 +57,30 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
+  # Read-only finance server for Claude. See finance-backend/mcp-server/README.md.
+  mcp:
+    build:
+      context: ./finance-backend/mcp-server
+    image: pocketlens-mcp
+    env_file:
+      - ./finance-backend/mcp-server/.env
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - mcp-data:/data
+    networks:
+      - default
+      - pocketlens-supabase_default
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  mcp-data:
+
+networks:
+  pocketlens-supabase_default:
+    external: true

@@ -22,31 +22,10 @@ flow, transactions, recurring charges and budgets. It cannot change anything.
    ```
 
 3. Copy `.env.example` to `.env` and fill it in.
-4. Add the service to `docker-compose.yml`. The external network is the one your Supabase
-   containers use.
-
-   ```yaml
-   mcp:
-     build:
-       context: ./finance-backend/mcp-server
-     image: pocketlens-mcp
-     env_file:
-       - ./finance-backend/mcp-server/.env
-     ports:
-       - "127.0.0.1:8002:8000"
-     volumes:
-       - mcp-data:/data
-     networks:
-       - default
-       - pocketlens-supabase_default
-     mem_limit: 256m
-     read_only: true
-     cap_drop: [ALL]
-     security_opt: ["no-new-privileges:true"]
-     restart: unless-stopped
-   ```
-
-   Also add `mcp-data:` under the top-level `volumes:`.
+4. Check the `mcp` service in `docker-compose.yml`. Its external network,
+   `pocketlens-supabase_default`, must be the one your Supabase containers use. Compose needs that
+   network and `finance-backend/mcp-server/.env` to exist. If you don't want this server, remove the
+   `mcp` service. Then start it with `docker compose up -d --build mcp`.
 5. Publish it at an https address. The web app's `web/nginx.conf` already passes the paths it
    needs to the `mcp` service, so `PUBLIC_URL` can be your web app's address. Or give it an address
    of its own, for example with a Cloudflare tunnel to port 8000. Sign-in
