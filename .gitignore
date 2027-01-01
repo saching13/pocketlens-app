@@ -53,3 +53,7 @@ fastlane/Preview.html
 fastlane/test_output
 *.ipa
 *.dSYM.zip
+
+# Local backups and design notes
+*.bak-*
+docs/superpowers/
